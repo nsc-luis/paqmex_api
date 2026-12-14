@@ -21,7 +21,8 @@ builder.Services.AddScoped<IPAQUETERIAPQService, PAQUETERIAPQService>();
 builder.Services.AddScoped<IAuthUrreaService, AuthUrreaService>();
 builder.Services.AddScoped<ICFDv40Service, CFDv40Service>();
 builder.Services.AddAuthentication("BasicAuthentication")
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, BasicAuthHandler>("BasicAuthentication", null);
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, BasicAuthHandler>("BasicAuthentication", null)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, RegistroConsultaAuthHandler>(RegistroConsultaAuthHandler.SchemeName, null);
 builder.Services.AddDbContext<PaqueteriapqContext>(options =>
 {
     options.UseSqlServer(builder.Configuration.GetConnectionString("PAQUETERIAPQ"));

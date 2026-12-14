@@ -52,7 +52,7 @@ namespace PAQMEX_API.Services.PAQUETERIAPQ
                 recibido_por = g.RecibeEnt
             }).ToList();
 
-            _jpgService.agregarRegistroConsulta("urrea/api/v1/guias/entregas/consulta", JsonConvert.SerializeObject(rangoDeFechas));
+            // El registro de la consulta (con IP y límite de 5 min) se hace en TbGuiaController.
             return guias;
         }
     }

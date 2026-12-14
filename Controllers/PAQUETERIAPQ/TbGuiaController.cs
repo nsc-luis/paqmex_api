@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Newtonsoft.Json;
 using PAQMEX_API.Services.JPG;
 using PAQMEX_API.Services.PAQUETERIAPQ;
 using static PAQMEX_API.Services.PAQUETERIAPQ.IPAQUETERIAPQService;
@@ -13,6 +14,14 @@ namespace PAQMEX_API.Controllers.PAQUETERIAPQ
     [ApiController]
     public class TbGuiaController : ControllerBase
     {
+        private const string NombreConsulta = "urrea/api/v1/guias/entregas/consulta";
+        private static readonly TimeSpan IntervaloMinimo = TimeSpan.FromMinutes(5);
+        private const int MaxRechazosRegistrados = 3;
+        private const string MensajeLimite = "Este endpoint: api/v1/guias/entregas/consulta solo responde cada 5 min.";
+
+        // Evita que dos peticiones simultáneas pasen la validación de 5 min al mismo tiempo.
+        private static readonly SemaphoreSlim _candado = new SemaphoreSlim(1, 1);
+
         private readonly IPAQUETERIAPQService _paqueteriapqService;
         private readonly IJPGService _jpgService;
         public TbGuiaController(IPAQUETERIAPQService paqueteriapqService, IJPGService jpgService)
@@ -22,7 +31,7 @@ namespace PAQMEX_API.Controllers.PAQUETERIAPQ
         }
         [HttpPost]
         [Authorize]
-        public ActionResult Post([FromBody] RangoDeFechas rangoDeFechas)
+        public async Task<ActionResult> Post([FromBody] RangoDeFechas rangoDeFechas)
         {
             try
             {
@@ -33,14 +42,47 @@ namespace PAQMEX_API.Controllers.PAQUETERIAPQ
                         error = "Debe proporcionar ambas fechas: start_date y end_date."
                     });
                 }
-                
-                var guias = _paqueteriapqService.getGuias(rangoDeFechas);
-                return Ok(guias.Result);
+
+                string parametros = JsonConvert.SerializeObject(rangoDeFechas);
+                string? ip = ObtenerIpCliente();
+
+                await _candado.WaitAsync();
+                try
+                {
+                    DateTime? ultima = await _jpgService.ObtenerUltimaConsultaRespondida(NombreConsulta);
+                    if (ultima.HasValue && DateTime.Now - ultima.Value < IntervaloMinimo)
+                    {
+                        // Solo se registran los primeros rechazos después de cada consulta respondida.
+                        if (await _jpgService.ContarRechazosDesde(NombreConsulta, ultima.Value) < MaxRechazosRegistrados)
+                        {
+                            _jpgService.agregarRegistroConsulta(NombreConsulta, parametros, ip, rechazada: true);
+                        }
+                        return StatusCode(StatusCodes.Status429TooManyRequests, MensajeLimite);
+                    }
+
+                    // Se registra antes de consultar para que la siguiente petición ya vea esta hora.
+                    _jpgService.agregarRegistroConsulta(NombreConsulta, parametros, ip);
+                }
+                finally
+                {
+                    _candado.Release();
+                }
+
+                var guias = await _paqueteriapqService.getGuias(rangoDeFechas);
+                return Ok(guias);
             }
             catch (Exception ex)
             {
                 return BadRequest(ex.Message);
             }
+        }
+
+        private string? ObtenerIpCliente()
+        {
+            var ip = HttpContext.Connection.RemoteIpAddress;
+            if (ip == null) return null;
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            return ip.ToString();
         }
     }
 }

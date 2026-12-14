@@ -12,4 +12,8 @@ public partial class registroConsulta
     public string parametrosDeConsulta { get; set; } = null!;
 
     public DateTime timestamp { get; set; }
+
+    public string? ip { get; set; }
+
+    public bool rechazada { get; set; }
 }
